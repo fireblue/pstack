@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Fast-forward a GitHub fork and publish the three local skill views."""
+from pathlib import Path
+import io
+import os
+import subprocess
+import tarfile
+import tempfile
+
+here = Path(__file__).resolve().parent
+os.chdir(here.parent)
+def git(*args):
+    return subprocess.check_output(["git", *args]).decode().strip()
+
+if git("status", "--porcelain", "--", "portable"):
+    raise SystemExit("Commit adapter changes before updating")
+for remote in ("origin", "upstream"):
+    git("fetch", remote, "main")
+rev = git("rev-parse", "upstream/main")
+git("merge-base", "--is-ancestor", "origin/main", rev)
+home = Path.home()
+root = home / ".local/share/pstack"
+root.mkdir(parents=True, exist_ok=True)
+current = root / "current"
+if current.is_symlink():
+    git("merge-base", "--is-ancestor", (current / "revision").read_text().strip(), rev)
+targets = [home / d for d in (".agents/skills", ".claude/skills", ".gemini/antigravity-cli/skills")]
+with tempfile.TemporaryDirectory(dir=root) as tmp:
+    stage = Path(tmp)
+    archive = subprocess.check_output(["git", "archive", rev + ":pstack"])
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(stage, filter="data")
+    skills = stage / "skills"
+    names = {s.parent.name for s in skills.glob("*/SKILL.md")}
+    if not {"poteto-mode", "swarm", "interrogate", "poteto-help"} <= names:
+        raise SystemExit("Incomplete upstream skill tree")
+    if current.exists():
+        removed = {s.parent.name for s in current.glob("skills/*/SKILL.md")} - names
+        if removed:
+            raise SystemExit(f"Review removed skills before updating: {removed}")
+    links = {home / ".local/bin" / cmd: here / cmd for cmd in ("pstack-panel", "pstack-update")}
+    for name in sorted(names):
+        folder = skills / name
+        file = folder / "SKILL.md"
+        front, body = file.read_text().split("\n---\n", 1)
+        if f"name: {name}" not in front.splitlines():
+            raise SystemExit(f"Check skill name: {name}")
+        if "disable-model-invocation: true" in front:
+            yaml = folder / "agents/openai.yaml"
+            yaml.parent.mkdir(exist_ok=True)
+            if not yaml.exists():
+                yaml.write_text("policy:\n  allow_implicit_invocation: false\n")
+        if name in {"swarm", "interrogate", "arena", "poteto-mode", "setup-pstack", "poteto-help"}:
+            file.write_text(front + "\n---\n" + (here / "routing.md").read_text() + body)
+        for directory in targets:
+            links[directory / name] = current / "skills" / name
+    for link, target in links.items():
+        if link.is_symlink() and link.parent == targets[1] and (link.parent / link.readlink()).resolve() == (targets[0] / link.name).resolve():
+            continue
+        if link.is_symlink() and link.readlink() == target:
+            continue
+        if link.exists() or link.is_symlink():
+            raise SystemExit(f"Existing entry: {link}")
+    (stage / "revision").write_text(rev + "\n")
+    git("push", "origin", rev + ":refs/heads/main")
+    for link, target in links.items():
+        if not link.is_symlink():
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(target)
+    release = root / ("release-" + stage.name)
+    stage.rename(release)
+    stage.symlink_to(release)
+    stage.replace(current)
+    for directory in targets:
+        for name in names:
+            assert (directory / name / "SKILL.md").samefile(current / "skills" / name / "SKILL.md")
+    print(f"{rev} • {len(names)} skills × {len(targets)} clients verified")
