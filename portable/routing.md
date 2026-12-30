@@ -13,4 +13,3 @@ Use native workers for implementation in separate worktrees when authorized.
 If a requested model, Cursor cloud task or tool is unavailable, say so.
 Do not edit Cursor settings on other hosts. Codex uses $skill, Claude and agy use /skill.
 For skill references resolve paths from the real SKILL.md after following symlinks.
-

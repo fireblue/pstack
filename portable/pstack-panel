@@ -34,7 +34,7 @@ def review(name):
         except (OSError, subprocess.TimeoutExpired) as exc:
             return name, False, str(exc)
         ok = result.returncode == 0 and bool(result.stdout.strip())
-        return name, ok, result.stdout.strip() or result.stderr[-500:] or "empty response"
+        return name, ok, result.stdout.strip() if ok else f"exit {result.returncode}: {result.stderr[-500:] or 'empty response'}"
 
 failed = False
 with ThreadPoolExecutor(2) as pool:

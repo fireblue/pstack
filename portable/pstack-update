@@ -31,6 +31,15 @@ with tempfile.TemporaryDirectory(dir=root) as tmp:
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(stage, filter="data")
     skills = stage / "skills"
+    for original in ("reflect", "unslop"):
+        (skills / original).rename(skills / ("pstack-" + original))
+        for doc in stage.rglob("*.md"):
+            text = doc.read_text()
+            updated = text
+            for prefix in ("name: ", "/", "**", "`", "+ "):
+                updated = updated.replace(prefix + original, prefix + "pstack-" + original)
+            if updated != text:
+                doc.write_text(updated)
     names = {s.parent.name for s in skills.glob("*/SKILL.md")}
     if not {"poteto-mode", "swarm", "interrogate", "poteto-help"} <= names:
         raise SystemExit("Incomplete upstream skill tree")
